@@ -125,18 +125,21 @@ export function useScrollScrubbedVideo({
           onLeaveBack?.();
         }
       } else {
+        // If the user was at the end and now scrolls back up, hide content immediately.
+        if (hasReachedEndRef.current && direction === -1) {
+          hasReachedEndRef.current = false;
+          onLeaveBack?.();
+        }
+
         seekToFrame(newFrame);
         // Advance the page scroll proportionally so the sticky pin stays
         // calibrated and the exit happens at the right moment.
         window.scrollBy({ top: framesAdvanced * direction * getScrollPerFrame() });
 
-        // Detect transitions across the end boundary via callbacks.
+        // Detect reaching the end boundary going forward.
         if (newFrame === TOTAL_FRAMES - 1 && !hasReachedEndRef.current) {
           hasReachedEndRef.current = true;
           onReachEnd?.();
-        } else if (newFrame === 0 && hasReachedEndRef.current) {
-          hasReachedEndRef.current = false;
-          onLeaveBack?.();
         }
       }
     };

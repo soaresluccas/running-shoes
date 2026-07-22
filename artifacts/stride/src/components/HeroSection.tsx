@@ -59,14 +59,26 @@ export default function HeroSection({ videoBlobUrl, isLoaded }: HeroSectionProps
     }
 
     if (headline) {
-      const elements = headline.querySelectorAll('.reveal-item');
-      elements.forEach((el, i) => {
-        tl.fromTo(
-          el,
-          { y: 40, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.8 },
-          0.2 + i * 0.15
-        );
+      const lines = headline.querySelectorAll('.wipe-line');
+      lines.forEach((line, i) => {
+        const bar = line.querySelector('.wipe-bar') as HTMLElement | null;
+        const text = line.querySelector('.reveal-item') as HTMLElement | null;
+        if (!bar || !text) return;
+
+        const t = 0.2 + i * 0.55; // stagger each word
+
+        // Ensure clean initial state
+        tl.set(bar,  { scaleX: 0, transformOrigin: 'left center' }, t);
+        tl.set(text, { opacity: 0, y: 0 }, t);
+
+        // 1. Bar expands right, covering the text
+        tl.to(bar, { scaleX: 1, transformOrigin: 'left center', duration: 0.28, ease: 'power2.in' }, t);
+
+        // 2. Reveal text exactly when bar is fully open
+        tl.set(text, { opacity: 1 }, t + 0.28);
+
+        // 3. Bar retracts to the right, exposing the text below
+        tl.to(bar, { scaleX: 0, transformOrigin: 'right center', duration: 0.28, ease: 'power2.out' }, t + 0.28);
       });
     }
 
@@ -106,7 +118,12 @@ export default function HeroSection({ videoBlobUrl, isLoaded }: HeroSectionProps
     if (content) {
       gsap.set(content.querySelectorAll('.reveal-item, .reveal-section'), {
         opacity: 0,
-        y: 30,
+        y: 0,
+      });
+      // Reset wipe bars so the animation replays cleanly next time
+      gsap.set(content.querySelectorAll('.wipe-bar'), {
+        scaleX: 0,
+        transformOrigin: 'left center',
       });
     }
     setShowContent(false);
@@ -239,12 +256,18 @@ export default function HeroSection({ videoBlobUrl, isLoaded }: HeroSectionProps
                     ref={headlineRef}
                     className="text-5xl sm:text-6xl md:text-7xl lg:text-8xl xl:text-9xl font-black leading-[0.9] tracking-tight"
                   >
-                    <span className="reveal-item block text-gradient">
-                      VELOCIDADE
-                    </span>
-                    <span className="reveal-item block text-gradient">
-                      PURA
-                    </span>
+                    {['VELOCIDADE', 'PURA'].map((word) => (
+                      <div key={word} className="wipe-line relative overflow-hidden">
+                        {/* Orange wipe bar — expanded by GSAP, initially invisible */}
+                        <div
+                          className="wipe-bar pointer-events-none absolute inset-0 bg-orange-500 z-10"
+                          style={{ transform: 'scaleX(0)', transformOrigin: 'left center' }}
+                        />
+                        <span className="reveal-item block text-gradient" style={{ opacity: 0 }}>
+                          {word}
+                        </span>
+                      </div>
+                    ))}
                   </h1>
 
                   {/* Price + description row */}

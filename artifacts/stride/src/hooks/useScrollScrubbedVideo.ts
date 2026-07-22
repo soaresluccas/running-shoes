@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react';
 
-const TOTAL_FRAMES = 151;
+const TOTAL_FRAMES = 151;   // actual video frames (indices 0 – 150)
+const GRACE_FRAMES = 40;    // extra scroll steps to hold content after last video frame
+const VIRTUAL_TOTAL = TOTAL_FRAMES + GRACE_FRAMES; // 191 (indices 0 – 190)
+
 // How many deltaY pixels count as one frame advance.
 // A standard mouse-wheel notch produces deltaY ≈ 100–120 px.
 // Trackpad swipes produce smaller increments that accumulate up to this threshold.
@@ -21,7 +24,9 @@ export function useScrollScrubbedVideo({
   onReachEnd,
   onLeaveBack,
 }: UseScrollScrubbedVideoOptions) {
-  const currentFrameRef = useRef(0);
+  // virtualFrame tracks position through both the video zone (0-150)
+  // and the grace zone (151-190).
+  const virtualFrameRef = useRef(0);
   const accumulatedDeltaRef = useRef(0);
   const hasReachedEndRef = useRef(false);
 
@@ -32,7 +37,7 @@ export function useScrollScrubbedVideo({
 
     if (!video || !container || !pinned) return;
 
-    // Reduced-motion: autoplay loop, no scrub
+    // Reduced-motion: autoplay loop, no scrub.
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       video.muted = true;
       video.playsInline = true;
@@ -45,35 +50,32 @@ export function useScrollScrubbedVideo({
     video.playsInline = true;
     video.loop = false;
     video.currentTime = 0;
-    currentFrameRef.current = 0;
+    virtualFrameRef.current = 0;
     hasReachedEndRef.current = false;
 
-    // ── Sticky pin via CSS (replaces GSAP pin) ─────────────────────────────
-    // The container (100vh + 300vh spacer) provides the scroll distance.
-    // The pinned element sticks to top:0 for the full container height.
+    // ── Sticky pin via CSS ─────────────────────────────────────────────────
+    // The container (100 vh + spacer) provides the scroll distance.
     pinned.style.position = 'sticky';
     pinned.style.top = '0';
 
-    // ── Frame helpers ───────────────────────────────────────────────────────
-    const seekToFrame = (frame: number) => {
+    // ── Helpers ────────────────────────────────────────────────────────────
+
+    // Seek the video using the virtual frame clamped to the actual frame range.
+    const seekVideo = (vf: number) => {
       const duration = video.duration;
       if (!duration || isNaN(duration)) return;
-      const clamped = Math.max(0, Math.min(TOTAL_FRAMES - 1, frame));
-      currentFrameRef.current = clamped;
-      video.currentTime = (clamped / (TOTAL_FRAMES - 1)) * duration;
+      const videoFrame = Math.min(vf, TOTAL_FRAMES - 1);
+      video.currentTime = (videoFrame / (TOTAL_FRAMES - 1)) * duration;
     };
 
-    // Scroll-per-frame: distribute the container's effective scroll range (300 vh)
-    // evenly across TOTAL_FRAMES − 1 steps so that when the last frame is
-    // reached the page scroll is exactly at the bottom of the container.
+    // Distribute the full effective scroll range over VIRTUAL_TOTAL − 1 steps,
+    // so the sticky releases naturally after the grace zone is exhausted.
     const getScrollPerFrame = () => {
       const effectiveRange = container.offsetHeight - window.innerHeight;
-      return effectiveRange / (TOTAL_FRAMES - 1);
+      return effectiveRange / (VIRTUAL_TOTAL - 1);
     };
 
-    // ── Is the sticky pin currently active? ────────────────────────────────
-    // Active when the container top has scrolled above 0 AND the bottom is
-    // still below the viewport bottom (i.e. pinnedRef is visually stuck).
+    // Sticky is active when the container spans the viewport.
     const isSticky = () => {
       const rect = container.getBoundingClientRect();
       return rect.top <= 0 && rect.bottom >= window.innerHeight;
@@ -83,15 +85,14 @@ export function useScrollScrubbedVideo({
     const onWheel = (e: WheelEvent) => {
       if (!isSticky()) return;
 
-      const frame = currentFrameRef.current;
+      const vf = virtualFrameRef.current;
       const goingDown = e.deltaY > 0;
       const goingUp = e.deltaY < 0;
 
-      // At the boundaries, release control so the page can scroll freely.
-      if (goingDown && frame >= TOTAL_FRAMES - 1) return;
-      if (goingUp && frame <= 0) return;
+      // At boundaries, release control so the page can scroll freely.
+      if (goingDown && vf >= VIRTUAL_TOTAL - 1) return;
+      if (goingUp && vf <= 0) return;
 
-      // We own this event — block native scroll.
       e.preventDefault();
 
       accumulatedDeltaRef.current += e.deltaY;
@@ -102,58 +103,55 @@ export function useScrollScrubbedVideo({
       if (framesAdvanced === 0) return;
 
       const direction = accumulatedDeltaRef.current > 0 ? 1 : -1;
-      // Keep the leftover delta for the next event.
-      accumulatedDeltaRef.current -=
-        framesAdvanced * direction * FRAME_DELTA_THRESHOLD;
+      accumulatedDeltaRef.current -= framesAdvanced * direction * FRAME_DELTA_THRESHOLD;
 
-      const newFrame = frame + framesAdvanced * direction;
+      const newVF = vf + framesAdvanced * direction;
+      const spf = getScrollPerFrame();
+      const wasAtEnd = hasReachedEndRef.current;
 
-      if (newFrame >= TOTAL_FRAMES) {
-        seekToFrame(TOTAL_FRAMES - 1);
-        // Scroll page to container bottom so sticky releases cleanly.
-        const spf = getScrollPerFrame();
-        window.scrollBy({ top: (TOTAL_FRAMES - 1 - frame) * spf });
-        if (!hasReachedEndRef.current) {
-          hasReachedEndRef.current = true;
-          onReachEnd?.();
-        }
-      } else if (newFrame < 0) {
-        seekToFrame(0);
-        window.scrollBy({ top: -frame * getScrollPerFrame() });
-        if (hasReachedEndRef.current) {
+      if (newVF >= VIRTUAL_TOTAL) {
+        // Clamp to max; scroll remaining distance so sticky releases.
+        window.scrollBy({ top: (VIRTUAL_TOTAL - 1 - vf) * spf });
+        virtualFrameRef.current = VIRTUAL_TOTAL - 1;
+        seekVideo(TOTAL_FRAMES - 1);
+      } else if (newVF < 0) {
+        // Clamp to min.
+        window.scrollBy({ top: -vf * spf });
+        virtualFrameRef.current = 0;
+        seekVideo(0);
+        if (wasAtEnd) {
           hasReachedEndRef.current = false;
           onLeaveBack?.();
         }
       } else {
-        // If the user was at the end and now scrolls back up, hide content immediately.
-        if (hasReachedEndRef.current && direction === -1) {
-          hasReachedEndRef.current = false;
-          onLeaveBack?.();
-        }
+        virtualFrameRef.current = newVF;
+        seekVideo(newVF);
+        window.scrollBy({ top: framesAdvanced * direction * spf });
 
-        seekToFrame(newFrame);
-        // Advance the page scroll proportionally so the sticky pin stays
-        // calibrated and the exit happens at the right moment.
-        window.scrollBy({ top: framesAdvanced * direction * getScrollPerFrame() });
-
-        // Detect reaching the end boundary going forward.
-        if (newFrame === TOTAL_FRAMES - 1 && !hasReachedEndRef.current) {
+        // Entering the end zone (video reached last frame → show content).
+        if (!wasAtEnd && newVF >= TOTAL_FRAMES - 1) {
           hasReachedEndRef.current = true;
           onReachEnd?.();
+        }
+        // Leaving the end zone going back up → hide content immediately.
+        else if (wasAtEnd && newVF < TOTAL_FRAMES - 1) {
+          hasReachedEndRef.current = false;
+          onLeaveBack?.();
         }
       }
     };
 
-    // ── Sync on page load if user reloads mid-scroll ────────────────────────
+    // ── Sync on mount if page was reloaded mid-scroll ──────────────────────
     const syncOnMount = () => {
       const rect = container.getBoundingClientRect();
       if (rect.top < 0 && rect.bottom > window.innerHeight) {
         const scrolledIn = -rect.top;
         const effectiveRange = container.offsetHeight - window.innerHeight;
         const progress = Math.min(1, scrolledIn / effectiveRange);
-        const frame = Math.round(progress * (TOTAL_FRAMES - 1));
-        seekToFrame(frame);
-        if (frame >= TOTAL_FRAMES - 1) {
+        const vf = Math.round(progress * (VIRTUAL_TOTAL - 1));
+        virtualFrameRef.current = vf;
+        seekVideo(vf);
+        if (vf >= TOTAL_FRAMES - 1) {
           hasReachedEndRef.current = true;
           onReachEnd?.();
         }

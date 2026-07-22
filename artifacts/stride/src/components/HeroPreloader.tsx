@@ -13,59 +13,79 @@ export default function HeroPreloader({
   error,
   onComplete,
 }: HeroPreloaderProps) {
-  const [visible, setVisible] = useState(true);
-  const [showContent, setShowContent] = useState(true);
+  const [phase, setPhase] = useState<'loading' | 'exiting' | 'done'>('loading');
 
   useEffect(() => {
-    if (isLoaded) {
-      // Small delay for the "100%" to be visible
-      const timer = setTimeout(() => {
-        setShowContent(false);
+    if (!isLoaded) {
+      document.body.style.overflow = 'hidden';
+      return () => {
         document.body.style.overflow = '';
-        setTimeout(() => {
-          setVisible(false);
-          onComplete();
-        }, 600);
-      }, 400);
-      return () => clearTimeout(timer);
+      };
     }
 
-    // Block scroll while preloader is active
-    document.body.style.overflow = 'hidden';
+    // Brief hold at 100% so the user sees "PRONTO"
+    const t1 = setTimeout(() => {
+      document.body.style.overflow = '';
+      setPhase('exiting');
+    }, 450);
+
+    // After panels finish sliding apart, unmount
+    const t2 = setTimeout(() => {
+      setPhase('done');
+      onComplete();
+    }, 450 + 800);
 
     return () => {
-      document.body.style.overflow = '';
+      clearTimeout(t1);
+      clearTimeout(t2);
     };
   }, [isLoaded, onComplete]);
 
-  if (!visible) return null;
+  if (phase === 'done') return null;
+
+  const displayProgress = error ? 100 : Math.min(progress, isLoaded ? 100 : 99);
+  const exiting = phase === 'exiting';
+
+  const panelBase =
+    'absolute inset-x-0 bg-brand-dark transition-transform';
+  const easing = 'cubic-bezier(0.76, 0, 0.24, 1)';
+  const duration = '750ms';
 
   return (
-    <div
-      className={`fixed inset-0 z-[999] flex flex-col items-center justify-center transition-opacity duration-600 ease-out ${
-        showContent ? 'opacity-100' : 'opacity-0 pointer-events-none'
-      }`}
-      style={{
-        background:
-          'radial-gradient(ellipse at center, #1a1a2e 0%, #0D0D0D 100%)',
-      }}
-    >
-      {/* Subtle background pattern */}
+    <div className="fixed inset-0 z-[999] overflow-hidden">
+      {/* ── Top panel ── */}
       <div
-        className="absolute inset-0 opacity-[0.03]"
+        className={`${panelBase} top-0 h-1/2`}
         style={{
-          backgroundImage:
-            'radial-gradient(circle at 1px 1px, white 1px, transparent 0)',
-          backgroundSize: '40px 40px',
+          transitionDuration: duration,
+          transitionTimingFunction: easing,
+          transform: exiting ? 'translateY(-100%)' : 'translateY(0)',
         }}
       />
 
-      {/* Logo / Brand mark */}
-      <div className="relative mb-12">
-        <div className="w-16 h-16 rounded-full bg-gradient-to-br from-brand-red to-red-500 flex items-center justify-center">
+      {/* ── Bottom panel ── */}
+      <div
+        className={`${panelBase} bottom-0 h-1/2`}
+        style={{
+          transitionDuration: duration,
+          transitionTimingFunction: easing,
+          transform: exiting ? 'translateY(100%)' : 'translateY(0)',
+        }}
+      />
+
+      {/* ── Content — fades before panels split ── */}
+      <div
+        className="absolute inset-0 flex flex-col items-center justify-center select-none transition-opacity"
+        style={{
+          transitionDuration: '200ms',
+          opacity: exiting ? 0 : 1,
+        }}
+      >
+        {/* Brand icon */}
+        <div className="mb-6 w-9 h-9 rounded-full bg-brand-red flex items-center justify-center">
           <svg
-            width="28"
-            height="28"
+            width="17"
+            height="17"
             viewBox="0 0 24 24"
             fill="none"
             stroke="white"
@@ -78,36 +98,33 @@ export default function HeroPreloader({
             <path d="M16 13C16 13 14.5 13.5 12 16C9.5 18.5 9 20 9 20" />
           </svg>
         </div>
-      </div>
 
-      {/* Loading bar */}
-      <div className="relative w-48 sm:w-56">
-        <div className="h-[2px] w-full bg-white/5 rounded-full overflow-hidden">
-          <div
-            className="h-full bg-gradient-to-r from-brand-red to-red-400 rounded-full transition-all duration-300 ease-out"
-            style={{ width: `${error ? 100 : progress}%` }}
-          />
+        {/* Wordmark */}
+        <h1 className="text-[clamp(4.5rem,13vw,10rem)] font-black tracking-[-0.02em] text-white leading-none mb-10">
+          STRIDE
+        </h1>
+
+        {/* Progress track */}
+        <div className="w-44 sm:w-60">
+          <div className="relative h-[1px] w-full bg-white/10 overflow-hidden">
+            <div
+              className="absolute inset-y-0 left-0 bg-brand-red transition-all duration-300 ease-out"
+              style={{ width: `${displayProgress}%` }}
+            />
+          </div>
+
+          <div className="mt-3 flex items-center justify-between">
+            <span className="text-[9px] tracking-[0.35em] uppercase text-white/20 font-medium">
+              {error ? 'Aguarde' : 'Carregando'}
+            </span>
+            <span className="text-[10px] font-mono text-white/40">
+              {displayProgress >= 100 ? 'PRONTO' : `${displayProgress}%`}
+            </span>
+          </div>
         </div>
 
-        {/* Percentage text */}
-        <div className="mt-4 text-center">
-          {error ? (
-            <span className="text-xs tracking-[0.2em] uppercase text-white/40">
-              Carregando...
-            </span>
-          ) : (
-            <span className="text-xs tracking-[0.15em] font-mono text-white/50">
-              {progress < 100
-                ? `${Math.min(progress, 99)}%`
-                : 'PRONTO'}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Brand name */}
-      <div className="absolute bottom-12 left-0 right-0 text-center">
-        <p className="text-[10px] tracking-[0.4em] uppercase text-white/15 font-medium">
+        {/* Footer label */}
+        <p className="absolute bottom-10 text-[9px] tracking-[0.5em] uppercase text-white/10 font-medium">
           Running Shoes
         </p>
       </div>

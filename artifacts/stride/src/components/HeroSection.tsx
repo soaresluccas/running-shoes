@@ -105,28 +105,66 @@ export default function HeroSection({ videoBlobUrl, isLoaded }: HeroSectionProps
   }, [showContent]);
 
   const handleReachEnd = useCallback(() => {
+    // Kill any running exit timeline before triggering entrance
+    if (revealTlRef.current) {
+      revealTlRef.current.kill();
+      revealTlRef.current = null;
+    }
     setShowContent(true);
   }, []);
 
   const handleLeaveBack = useCallback(() => {
-    // Kill any active timeline and instantly hide reveal elements
+    // Kill any running entrance timeline
     if (revealTlRef.current) {
-      revealTlRef.current.progress(0).kill();
+      revealTlRef.current.kill();
       revealTlRef.current = null;
     }
-    const content = contentRef.current;
-    if (content) {
-      gsap.set(content.querySelectorAll('.reveal-item, .reveal-section'), {
-        opacity: 0,
-        y: 0,
-      });
-      // Reset wipe bars so the animation replays cleanly next time
-      gsap.set(content.querySelectorAll('.wipe-bar'), {
-        scaleX: 0,
-        transformOrigin: 'left center',
+
+    const header  = headerRef.current;
+    const headline = headlineRef.current;
+    const cta     = ctaRef.current;
+    const sidebar = sidebarRef.current;
+
+    const tl = gsap.timeline({
+      defaults: { ease: 'power2.in' },
+      onComplete: () => {
+        // Reset all elements for the next entrance so it replays cleanly
+        if (header)   gsap.set(header,  { y: -20, opacity: 0 });
+        if (headline) {
+          gsap.set(headline.querySelectorAll('.wipe-bar'),    { scaleX: 0, transformOrigin: 'left center' });
+          gsap.set(headline.querySelectorAll('.reveal-item'), { opacity: 0, y: 0 });
+        }
+        if (cta)     gsap.set(cta.querySelectorAll('.reveal-item'), { y: 30, opacity: 0 });
+        if (sidebar)  gsap.set(sidebar, { x: 40, opacity: 0 });
+        setShowContent(false);
+      },
+    });
+    revealTlRef.current = tl;
+
+    // Sidebar slides right
+    if (sidebar) tl.to(sidebar, { x: 40, opacity: 0, duration: 0.22 }, 0);
+
+    // CTA slides down
+    if (cta) {
+      tl.to(cta.querySelectorAll('.reveal-item'), { y: 20, opacity: 0, duration: 0.18, stagger: 0.04 }, 0);
+    }
+
+    // Headline: reverse wipe — bar expands from RIGHT, hides text, retracts LEFT
+    if (headline) {
+      headline.querySelectorAll('.wipe-line').forEach((line, i) => {
+        const bar  = line.querySelector('.wipe-bar')    as HTMLElement | null;
+        const text = line.querySelector('.reveal-item') as HTMLElement | null;
+        if (!bar || !text) return;
+        const t = 0.04 + i * 0.09;
+        tl.set(bar,  { scaleX: 0, transformOrigin: 'right center' }, t);
+        tl.to(bar,   { scaleX: 1, transformOrigin: 'right center', duration: 0.2, ease: 'power2.in'  }, t);
+        tl.set(text, { opacity: 0 }, t + 0.2);
+        tl.to(bar,   { scaleX: 0, transformOrigin: 'left center',  duration: 0.2, ease: 'power2.out' }, t + 0.2);
       });
     }
-    setShowContent(false);
+
+    // Header slides up
+    if (header) tl.to(header, { y: -20, opacity: 0, duration: 0.22 }, 0.08);
   }, []);
 
   const handleVideoRef = (el: HTMLVideoElement | null) => {

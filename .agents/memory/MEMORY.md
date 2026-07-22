@@ -1,0 +1,1 @@
+- [Vercel-to-Replit port conventions](vercel-port.md) — key patterns from porting a Next.js app to react-vite artifact in this workspace.
